@@ -98,9 +98,17 @@ func CurrentTx(ctx context.Context) *sql.Tx {
 }
 
 // HasTx returns true, if a transaction is in progress.
-func HasTx(ctx context.Context) bool {
-	_, ok := ctx.Value(ctxKey{}).(*sql.Tx)
-	return ok
+func HasTx(ctx context.Context) bool { return CurrentTx(ctx) != nil }
+
+// UseTx returns the current transaction, if possible. Otherwise an error
+// is returned.
+func UseTx(ctx context.Context) (*sql.Tx, error) {
+	if tx := CurrentTx(ctx); tx != nil {
+		return tx, nil
+	}
+	return nil, errNoTx
 }
+
+var errNoTx = errors.New("no transaction")
 
 type ctxKey struct{}
