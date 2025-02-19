@@ -21,13 +21,22 @@ import (
 	"fmt"
 )
 
-// Coordinator allows to start either a read or a write transaction.
-type Coordinator interface {
+// ReadCoordinator allows to start either a read-only transaction.
+type ReadCoordinator interface {
 	// DoReadTx starts a read transaction.
 	DoReadTx(context.Context, Func) error
+}
 
+// WriteCoordinator allows to start a read/write transaction.
+type WriteCoordinator interface {
 	// DoWriteTx starts a write transaction.
 	DoWriteTx(context.Context, Func) error
+}
+
+// Coordinator allows to start either a read or a write transaction.
+type Coordinator interface {
+	ReadCoordinator
+	WriteCoordinator
 }
 
 // Func is the actual transaction to be executed.
