@@ -19,6 +19,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 )
 
 // ReadCoordinator allows to start either a read-only transaction.
@@ -87,6 +88,35 @@ func (c *defCoord) doTx(ctx context.Context, txf Func, opts *sql.TxOptions) erro
 
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("unable to commit transaction: %w", err)
+	}
+	return nil
+}
+
+// LoggingCoordinator is a Coordinator that logs errors.
+func LoggingCoordinator(coord Coordinator, logger *slog.Logger, level slog.Level) Coordinator {
+	return &logCoord{coord: coord, logger: logger, level: level}
+}
+
+type logCoord struct {
+	coord  Coordinator
+	logger *slog.Logger
+	level  slog.Level
+}
+
+// DoReadTx executes a read-only transaction.
+func (c *logCoord) DoReadTx(ctx context.Context, txf Func) error {
+	if err := c.coord.DoReadTx(ctx, txf); err != nil {
+		c.logger.Log(ctx, c.level, "DoReadTx", "err", err)
+		return err
+	}
+	return nil
+}
+
+// DoWriteTx executes a transaction.
+func (c *logCoord) DoWriteTx(ctx context.Context, txf Func) error {
+	if err := c.coord.DoWriteTx(ctx, txf); err != nil {
+		c.logger.Log(ctx, c.level, "DoWriteTx", "err", err)
+		return err
 	}
 	return nil
 }
