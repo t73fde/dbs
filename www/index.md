@@ -1,7 +1,9 @@
-# Tx - Go SQL Transactions
+# Utilities for database applications
 
-Tx simplifies working with [Go](https://go.dev/) SQL transactions, making it
-easier to manage and execute them.
+This is a collection of utility functions to build database applications in
+[Go](https://go.de/).
+
+* [tx](/dir?ci=tip&name=tx): simplifies working with transactions.
 
 It is licensed under the [European Union Public License 1.2 (or
 later)](../../../file?name=LICENSE.txt&ci=trunk).
@@ -20,7 +22,7 @@ command search path.
 Then, run the following Go command to retrieve a specific version of
 this library:
 
-    GOVCS=t73f.de:fossil go get t73f.de/r/tx@HASH
+    GOVCS=t73f.de:fossil go get t73f.de/r/dbs@HASH
 
 Here, `HASH` represents the commit hash of the version you want to use.
 
