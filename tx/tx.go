@@ -17,137 +17,103 @@ package tx
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
 	"log/slog"
 )
 
-// ReadCoordinator allows to start either a read-only transaction.
-type ReadCoordinator interface {
-	// DoReadTx starts a read transaction.
-	DoReadTx(context.Context, Func) error
+// Tx is the interface with allowed transaction operations.
+type Tx interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	PrepareContext(ctx context.Context, query string) (*sql.Stmt, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// WriteCoordinator allows to start a read/write transaction.
-type WriteCoordinator interface {
-	// DoWriteTx starts a write transaction.
-	DoWriteTx(context.Context, Func) error
-}
-
-// Coordinator allows to start either a read or a write transaction.
-type Coordinator interface {
-	ReadCoordinator
-	WriteCoordinator
-}
-
-// Func is the actual transaction to be executed.
-type Func func(context.Context) error
-
-// NewCoordinator build a new default coordinator.
-func NewCoordinator(db *sql.DB) Coordinator {
-	return &defCoord{
-		beginTx: db.BeginTx,
+// DebugLoggingTx enriches a Tx object with debug logging its method calls.
+func DebugLoggingTx(logger *slog.Logger) Enrich {
+	return func(_ context.Context, tx Tx) Tx {
+		return &debugLoggingTx{
+			origTx: tx,
+			logger: logger,
+		}
 	}
 }
 
-type defCoord struct {
-	beginTx func(context.Context, *sql.TxOptions) (*sql.Tx, error)
-}
-
-// DoReadTx executes a read-only transaction.
-func (c *defCoord) DoReadTx(ctx context.Context, txf Func) error {
-	return c.doTx(ctx, txf, &sql.TxOptions{
-		Isolation: sql.LevelDefault,
-		ReadOnly:  true,
-	})
-}
-
-// DoWriteTx executes a transaction.
-func (c *defCoord) DoWriteTx(ctx context.Context, txf Func) error {
-	return c.doTx(ctx, txf, nil)
-}
-
-var errNoNestedTx = errors.New("nested transactions are not allowed")
-
-func (c *defCoord) doTx(ctx context.Context, txf Func, opts *sql.TxOptions) error {
-	if HasTx(ctx) {
-		return errNoNestedTx
-	}
-
-	tx, err := c.beginTx(ctx, opts)
-	if err != nil {
-		return fmt.Errorf("unable to begin transaction: %w", err)
-	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
-
-	if err = txf(WithTx(ctx, tx)); err != nil {
-		return err
-	}
-
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("unable to commit transaction: %w", err)
-	}
-	return nil
-}
-
-// LoggingCoordinator is a Coordinator that logs errors.
-func LoggingCoordinator(coord Coordinator, logger *slog.Logger, level slog.Level) Coordinator {
-	return &logCoord{coord: coord, logger: logger, level: level}
-}
-
-type logCoord struct {
-	coord  Coordinator
+type debugLoggingTx struct {
+	origTx Tx
 	logger *slog.Logger
-	level  slog.Level
 }
 
-// DoReadTx executes a read-only transaction.
-func (c *logCoord) DoReadTx(ctx context.Context, txf Func) error {
-	if err := c.coord.DoReadTx(ctx, txf); err != nil {
-		c.logger.Log(ctx, c.level, "DoReadTx", "err", err)
-		return err
+func (dltx *debugLoggingTx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	dltx.logger.DebugContext(ctx, "SQL", "exec", query, "args", args)
+	return dltx.origTx.ExecContext(ctx, query, args...)
+}
+func (dltx *debugLoggingTx) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
+	dltx.logger.DebugContext(ctx, "SQL", "prepare", query)
+	return dltx.origTx.PrepareContext(ctx, query)
+}
+func (dltx *debugLoggingTx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	dltx.logger.DebugContext(ctx, "SQL", "query", query, "args", args)
+	return dltx.origTx.QueryContext(ctx, query, args...)
+}
+func (dltx *debugLoggingTx) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	dltx.logger.DebugContext(ctx, "SQL", "queryrow", query, "args", args)
+	return dltx.origTx.QueryRowContext(ctx, query, args...)
+}
+
+// ErrorLoggingTx enriches a Tx object with logging call errors.
+func ErrorLoggingTx(logger *slog.Logger) Enrich {
+	return func(_ context.Context, tx Tx) Tx {
+		return &errorLoggingTx{
+			origTx: tx,
+			logger: logger,
+		}
 	}
-	return nil
 }
 
-// DoWriteTx executes a transaction.
-func (c *logCoord) DoWriteTx(ctx context.Context, txf Func) error {
-	if err := c.coord.DoWriteTx(ctx, txf); err != nil {
-		c.logger.Log(ctx, c.level, "DoWriteTx", "err", err)
-		return err
+type errorLoggingTx struct {
+	origTx Tx
+	logger *slog.Logger
+}
+
+func (eltx *errorLoggingTx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	result, err := eltx.origTx.ExecContext(ctx, query, args...)
+	if err != nil {
+		eltx.logger.ErrorContext(ctx, "SQL", "error", err, "exec", query, "args", args)
 	}
-	return nil
+	return result, err
+}
+func (eltx *errorLoggingTx) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
+	stmt, err := eltx.origTx.PrepareContext(ctx, query)
+	if err != nil {
+		eltx.logger.ErrorContext(ctx, "SQL", "error", err, "prepare", query)
+	}
+	return stmt, err
+}
+func (eltx *errorLoggingTx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	rows, err := eltx.origTx.QueryContext(ctx, query, args...)
+	if err != nil {
+		eltx.logger.ErrorContext(ctx, "SQL", "error", err, "query", query, "args", args)
+	}
+	return rows, err
+}
+func (eltx *errorLoggingTx) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return eltx.origTx.QueryRowContext(ctx, query, args...)
 }
 
-// ----- Context handling
-
-// WithTx adds the given transaction to a new context.
-func WithTx(ctx context.Context, tx *sql.Tx) context.Context {
-	return context.WithValue(ctx, ctxKey{}, tx)
-}
-
-// CurrentTx returns the currently active transaction, or nil.
-func CurrentTx(ctx context.Context) *sql.Tx {
-	if tx, ok := ctx.Value(ctxKey{}).(*sql.Tx); ok {
+// CollectEnricher applies all given enricher sequentially.
+func CollectEnricher(es ...Enrich) Enrich {
+	if len(es) == 0 {
+		return nil
+	}
+	if len(es) == 1 {
+		return es[0]
+	}
+	return func(ctx context.Context, tx Tx) Tx {
+		for _, e := range es {
+			if e != nil {
+				tx = e(ctx, tx)
+			}
+		}
 		return tx
 	}
-	return nil
 }
-
-// HasTx returns true, if a transaction is in progress.
-func HasTx(ctx context.Context) bool { return CurrentTx(ctx) != nil }
-
-// UseTx returns the current transaction, if possible. Otherwise an error
-// is returned.
-func UseTx(ctx context.Context) (*sql.Tx, error) {
-	if tx := CurrentTx(ctx); tx != nil {
-		return tx, nil
-	}
-	return nil, errNoTx
-}
-
-var errNoTx = errors.New("no transaction")
-
-type ctxKey struct{}

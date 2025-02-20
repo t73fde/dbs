@@ -3,6 +3,7 @@
 This is a collection of utility functions to build database applications in
 [Go](https://go.de/).
 
+* [dbs](/dir?ci=tip): some general utilities.
 * [tx](/dir?ci=tip&name=tx): simplifies working with transactions.
 
 It is licensed under the [European Union Public License 1.2 (or
