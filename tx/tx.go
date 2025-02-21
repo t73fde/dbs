@@ -17,6 +17,7 @@ package tx
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 )
 
@@ -26,6 +27,24 @@ type Tx interface {
 	PrepareContext(ctx context.Context, query string) (*sql.Stmt, error)
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+type outsideTx struct{}
+
+// ErrNoTx signals a missing transaction.
+var ErrNoTx = errors.New("no active transaction")
+
+func (outsideTx) ExecContext(context.Context, string, ...any) (sql.Result, error) {
+	return nil, ErrNoTx
+}
+func (outsideTx) PrepareContext(context.Context, string) (*sql.Stmt, error) {
+	return nil, ErrNoTx
+}
+func (outsideTx) QueryContext(context.Context, string, ...any) (*sql.Rows, error) {
+	return nil, ErrNoTx
+}
+func (outsideTx) QueryRowContext(context.Context, string, ...any) *sql.Row {
+	return nil
 }
 
 // DebugLoggingTx enriches a Tx object with debug logging its method calls.

@@ -48,7 +48,7 @@ func NewCoordinator(db *sql.DB, enrich Enrich) (Coordinator, Retrieve) {
 		if tx := currentTx(ctx); tx != nil {
 			return tx
 		}
-		return nil
+		return outsideTx{}
 	}
 	if enrich == nil {
 		enrich = noEnrich
