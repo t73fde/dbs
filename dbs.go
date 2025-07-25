@@ -44,7 +44,7 @@ func ErrorLoggingScanRow(logger *slog.Logger) func(context.Context, *sql.Row, ..
 			return ErrNoRow
 		}
 		err := row.Scan(dest...)
-		if err != nil {
+		if err != nil && err != sql.ErrNoRows {
 			logger.ErrorContext(ctx, "SQL", "error", err)
 		}
 		return err

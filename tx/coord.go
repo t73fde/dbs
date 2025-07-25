@@ -124,7 +124,9 @@ type logCoord struct {
 // DoReadTx executes a read-only transaction.
 func (c *logCoord) DoReadTx(ctx context.Context, txf Func) error {
 	if err := c.coord.DoReadTx(ctx, txf); err != nil {
-		c.logger.Log(ctx, c.level, "DoReadTx", "err", err)
+		if err != sql.ErrNoRows {
+			c.logger.Log(ctx, c.level, "DoReadTx", "err", err)
+		}
 		return err
 	}
 	return nil
@@ -133,7 +135,9 @@ func (c *logCoord) DoReadTx(ctx context.Context, txf Func) error {
 // DoWriteTx executes a transaction.
 func (c *logCoord) DoWriteTx(ctx context.Context, txf Func) error {
 	if err := c.coord.DoWriteTx(ctx, txf); err != nil {
-		c.logger.Log(ctx, c.level, "DoWriteTx", "err", err)
+		if err != sql.ErrNoRows {
+			c.logger.Log(ctx, c.level, "DoWriteTx", "err", err)
+		}
 		return err
 	}
 	return nil
